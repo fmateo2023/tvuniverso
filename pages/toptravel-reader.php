@@ -72,6 +72,6 @@ $downloadUrl = $pdfAvailable
             <p class="flipbook__hint">Usa las flechas, el teclado o desliza las páginas para navegar.</p>
             <noscript><p class="flipbook-reader__error">Activa JavaScript para utilizar el lector interactivo. También puedes descargar el PDF desde el botón superior.</p></noscript>
         </div>
-        <script type="module" src="assets/js/flipbook.js?v=20261219-25"></script>
+        <script type="module" src="assets/js/flipbook.js?v=20261219-30"></script>
     <?php endif; ?>
 </section>

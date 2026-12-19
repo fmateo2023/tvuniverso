@@ -107,6 +107,7 @@
 .flipbook.is-zoomed .flipbook__viewport{touch-action:none}
 .flipbook__control[data-action="zoom-reset"]{font-size:20px}
 .flipbook:fullscreen,.flipbook.is-expanded{
+  box-sizing:border-box;
   display:flex;
   flex-direction:column;
   position:fixed;
@@ -122,6 +123,8 @@
 }
 .flipbook:fullscreen .flipbook__stage,.flipbook.is-expanded .flipbook__stage{flex:1;min-height:0}
 .flipbook:fullscreen .flipbook__viewport,.flipbook.is-expanded .flipbook__viewport{
+  min-width:0;
+  min-height:0;
   height:100%;
   max-height:none;
   overflow:hidden
@@ -182,6 +185,10 @@
     flex:1;
     width:100%;
     height:100%;
+    min-width:0;
+    min-height:0
+  }
+  .flipbook:fullscreen .flipbook__book,.flipbook.is-expanded .flipbook__book{
     min-width:0;
     min-height:0
   }

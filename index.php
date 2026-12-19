@@ -115,7 +115,7 @@ switch ($page) {
     <link rel="stylesheet" href="assets/css/tokens.css?v=20261219-2">
     <link rel="stylesheet" href="assets/css/televisa-ui.css?v=20261219-7">
     <?php if (in_array($page, ['toptravel', 'toptravel-reader'], true)): ?>
-        <link rel="stylesheet" href="assets/css/flipbook.css?v=20261219-11">
+        <link rel="stylesheet" href="assets/css/flipbook.css?v=20261219-12">
     <?php endif; ?>
     <link rel="icon" type="image/png" href="assets/images/favicon.png">
 </head>

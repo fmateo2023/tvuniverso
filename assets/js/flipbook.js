@@ -24,6 +24,8 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
     let pdfDocument;
     let pageFlip;
     let totalPages = 0;
+    let preferredPageIndex = 0;
+    let isApplyingPageLayout = false;
     let zoom = 1;
     let panX = 0;
     let panY = 0;
@@ -32,7 +34,13 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
     let thumbnailsBuilt = false;
     let pdfReady = false;
     let renderGeneration = 0;
+    let layoutGeneration = 0;
     let zoomRenderTimer;
+    let layoutResizeObserver;
+    let layoutTimer;
+    let lastLayoutKey = '';
+    let layoutChangePending = false;
+    let pendingPageIndex = 0;
     let touchGesture;
     let lastTap;
 
@@ -55,6 +63,16 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
         const { width, height } = getViewport();
         return (isPhoneViewport() && (width <= 767 || height >= width))
             || (isPhoneViewport() && isFullscreen());
+    };
+
+    const getLayoutKey = () => {
+        const viewport = root.querySelector('.flipbook__viewport').getBoundingClientRect();
+        return [
+            Math.round(viewport.width),
+            Math.round(viewport.height),
+            shouldUseSinglePage(),
+            isFullscreen(),
+        ].join(':');
     };
 
     const setStatus = (message, isError = false) => {
@@ -106,23 +124,34 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
 
     const getPageSize = (pageNode) => {
         const rect = pageNode.getBoundingClientRect();
-        const stage = root.querySelector('.flipbook__stage').getBoundingClientRect();
+        const viewport = root.querySelector('.flipbook__viewport').getBoundingClientRect();
         const portrait = pageFlip?.getOrientation() === 'portrait';
-        const availableWidth = rect.width || (portrait ? stage.width - 64 : (stage.width - 128) / 2);
-        const availableHeight = rect.height || stage.height - 24;
+        const availableWidth = Math.min(
+            rect.width || viewport.width,
+            portrait ? viewport.width : viewport.width / 2,
+        );
+        const availableHeight = Math.min(rect.height || viewport.height, viewport.height);
         return {
-            width: Math.max(120, availableWidth - 8),
-            height: Math.max(180, availableHeight - 8),
+            width: Math.max(1, availableWidth - 8),
+            height: Math.max(1, availableHeight - 8),
         };
     };
 
     const renderPage = (pageNumber) => {
         const pageNode = pageNodes[pageNumber - 1];
         if (!pageNode || renderedPages.has(pageNumber)) return Promise.resolve();
-        if (pageRenderPromises.has(pageNumber)) return pageRenderPromises.get(pageNumber);
+        const inFlight = pageRenderPromises.get(pageNumber);
+        if (inFlight) {
+            return inFlight.then(() => {
+                if (renderedPages.has(pageNumber)) return;
+                return renderPage(pageNumber);
+            });
+        }
 
         const promise = drawPage(pageNumber).finally(() => {
-            pageRenderPromises.delete(pageNumber);
+            if (pageRenderPromises.get(pageNumber) === promise) {
+                pageRenderPromises.delete(pageNumber);
+            }
         });
         pageRenderPromises.set(pageNumber, promise);
         return promise;
@@ -130,8 +159,10 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
 
     const drawPage = async (pageNumber) => {
         const pageNode = pageNodes[pageNumber - 1];
+        const generation = layoutGeneration;
         try {
             const pdfPage = await getPage(pageNumber);
+            if (generation !== layoutGeneration) return;
             const baseViewport = pdfPage.getViewport({ scale: 1 });
             const size = getPageSize(pageNode);
             const fitScale = Math.min(size.width / baseViewport.width, size.height / baseViewport.height, 1.6);
@@ -154,6 +185,11 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
             const task = pdfPage.render({ canvasContext: context, viewport: renderViewport });
             renderTasks.set(pageNumber, task);
             await task.promise;
+            if (generation !== layoutGeneration) {
+                canvas.width = 0;
+                canvas.height = 0;
+                return;
+            }
             renderedPages.add(pageNumber);
             delete pageNode.dataset.error;
             pageNode.dataset.ready = 'true';
@@ -204,6 +240,8 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
     };
 
     const refreshPageRendering = () => {
+        layoutGeneration += 1;
+        renderGeneration += 1;
         for (const task of renderTasks.values()) task.cancel();
         renderedPages.clear();
         pageNodes.forEach((page) => {
@@ -213,16 +251,37 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
             page.removeAttribute('data-ready');
         });
         updatePageControls();
-        renderVisiblePages();
+        requestAnimationFrame(() => renderVisiblePages());
     };
 
-    const updatePageLayout = () => {
+    const updatePageLayout = (width, height) => {
         if (!pageFlip) return;
         const settings = pageFlip.getSettings();
-        settings.minWidth = shouldUseSinglePage()
+        const pageToPreserve = layoutChangePending
+            ? pendingPageIndex
+            : preferredPageIndex;
+        const singlePage = shouldUseSinglePage();
+        const availableWidth = Math.max(1, Math.floor(width));
+        const availableHeight = Math.max(1, Math.floor(height));
+        settings.maxWidth = singlePage && isPhoneViewport()
+            ? Math.min(600, availableWidth)
+            : 600;
+        settings.maxHeight = Math.min(820, Math.max(300, availableHeight));
+        settings.minWidth = singlePage
             ? settings.maxWidth
             : isPhoneViewport() || getViewport().width <= 1024 ? 360 : 320;
-        pageFlip.update();
+        isApplyingPageLayout = true;
+        try {
+            pageFlip.update();
+            if (pageFlip.getCurrentPageIndex() !== pageToPreserve) {
+                pageFlip.turnToPage(pageToPreserve);
+            }
+        } finally {
+            isApplyingPageLayout = false;
+            layoutChangePending = false;
+        }
+        preferredPageIndex = pageToPreserve;
+        updatePageControls();
         refreshPageRendering();
     };
 
@@ -498,17 +557,21 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
 
             for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) makePageNode(pageNumber);
 
+            const viewportRect = root.querySelector('.flipbook__viewport').getBoundingClientRect();
+            const initialMaxWidth = shouldUseSinglePage() && isPhoneViewport()
+                ? Math.min(600, Math.floor(viewportRect.width))
+                : 600;
             const initialMinWidth = shouldUseSinglePage()
-                ? 600
+                ? initialMaxWidth
                 : isPhoneViewport() || getViewport().width <= 1024 ? 360 : 320;
             pageFlip = new StPageFlip(bookElement, {
                 width: pageWidth,
                 height: pageHeight,
                 size: 'stretch',
                 minWidth: initialMinWidth,
-                maxWidth: 600,
+                maxWidth: initialMaxWidth,
                 minHeight: 300,
-                maxHeight: 820,
+                maxHeight: Math.min(820, Math.max(300, Math.floor(viewportRect.height))),
                 autoSize: true,
                 showCover: true,
                 usePortrait: true,
@@ -518,12 +581,18 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
                 swipeDistance: 28,
             });
             pageFlip.on('flip', () => {
+                if (!isApplyingPageLayout && !layoutChangePending
+                    && getLayoutKey() === lastLayoutKey) {
+                    preferredPageIndex = pageFlip.getCurrentPageIndex();
+                }
                 updatePageControls();
-                renderVisiblePages();
+                if (!isApplyingPageLayout) renderVisiblePages();
             });
             pageFlip.on('changeOrientation', () => {
-                updatePageControls();
-                renderVisiblePages();
+                if (!isApplyingPageLayout) {
+                    updatePageControls();
+                    renderVisiblePages();
+                }
             });
             pageFlip.on('init', () => {
                 pageFlip.update();
@@ -531,15 +600,35 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
                 renderVisiblePages();
             });
             pageFlip.loadFromHTML(bookElement.querySelectorAll('.flipbook__page'));
-            let resizeTimer;
             const scheduleLayoutUpdate = () => {
-                window.clearTimeout(resizeTimer);
-                resizeTimer = window.setTimeout(() => {
-                    if (pageFlip) updatePageLayout();
-                }, 180);
+                if (!layoutChangePending) {
+                    pendingPageIndex = preferredPageIndex;
+                    layoutChangePending = true;
+                }
+                window.clearTimeout(layoutTimer);
+                layoutTimer = window.setTimeout(() => {
+                    requestAnimationFrame(() => {
+                        const viewport = root.querySelector('.flipbook__viewport');
+                        const rect = viewport.getBoundingClientRect();
+                        const layoutKey = getLayoutKey();
+                        if (!pageFlip || rect.width < 1 || rect.height < 1) return;
+                        if (layoutKey === lastLayoutKey) {
+                            layoutChangePending = false;
+                            return;
+                        }
+                        lastLayoutKey = layoutKey;
+                        updatePageLayout(rect.width, rect.height);
+                    });
+                }, 80);
             };
-            window.addEventListener('resize', scheduleLayoutUpdate, { passive: true });
-            window.addEventListener('orientationchange', scheduleLayoutUpdate, { passive: true });
+            const viewportElement = root.querySelector('.flipbook__viewport');
+            lastLayoutKey = getLayoutKey();
+            if ('ResizeObserver' in window) {
+                layoutResizeObserver = new ResizeObserver(scheduleLayoutUpdate);
+                layoutResizeObserver.observe(viewportElement);
+            }
+            window.addEventListener('resize', scheduleLayoutUpdate, { capture: true, passive: true });
+            window.addEventListener('orientationchange', scheduleLayoutUpdate, { capture: true, passive: true });
             window.visualViewport?.addEventListener('resize', scheduleLayoutUpdate, { passive: true });
 
             bookElement.addEventListener('pointerdown', handlePointerDown, true);
@@ -583,13 +672,13 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
                 root.classList.add('is-expanded');
                 document.body.classList.add('flipbook-expanded-open');
                 syncFullscreenButton();
-                updatePageLayout();
+                scheduleLayoutUpdate();
             };
             const exitExpandedMode = () => {
                 root.classList.remove('is-expanded');
                 document.body.classList.remove('flipbook-expanded-open');
                 syncFullscreenButton();
-                updatePageLayout();
+                scheduleLayoutUpdate();
             };
             fullscreenButton.addEventListener('click', async () => {
                 try {
@@ -613,9 +702,7 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
             });
             document.addEventListener('fullscreenchange', () => {
                 syncFullscreenButton();
-                requestAnimationFrame(() => {
-                    updatePageLayout();
-                });
+                scheduleLayoutUpdate();
             });
             document.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && isFullscreen()) {
@@ -650,8 +737,10 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
 
     window.addEventListener('pagehide', () => {
         window.clearTimeout(zoomRenderTimer);
+        window.clearTimeout(layoutTimer);
         renderTasks.forEach((task) => task.cancel());
         thumbnailObserver?.disconnect();
+        layoutResizeObserver?.disconnect();
         pageFlip?.destroy();
         pdfDocument?.destroy();
     }, { once: true });
