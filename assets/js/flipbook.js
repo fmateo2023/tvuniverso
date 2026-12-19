@@ -13,24 +13,49 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
     const pdfUrl = root.dataset.pdfUrl;
     const workerUrl = root.dataset.workerUrl;
     const scriptUrls = ['assets/vendor/page-flip/page-flip.browser.min.js'];
-    const smallViewport = window.matchMedia('(max-width:767px)').matches;
-    const compactFullscreen = window.matchMedia(
-        '(max-width:767px), (max-height:600px), (pointer:coarse)',
-    ).matches;
     const pageNodes = [];
     const pagePromises = new Map();
     const pageRenderPromises = new Map();
     const renderTasks = new Map();
     const renderedPages = new Set();
     const thumbnailCache = new Map();
+    const thumbnailQueue = [];
+    const activePointers = new Map();
     let pdfDocument;
     let pageFlip;
     let totalPages = 0;
     let zoom = 1;
+    let panX = 0;
+    let panY = 0;
+    let activeThumbnailRenders = 0;
     let thumbnailObserver;
     let thumbnailsBuilt = false;
     let pdfReady = false;
     let renderGeneration = 0;
+    let zoomRenderTimer;
+    let touchGesture;
+    let lastTap;
+
+    const getViewport = () => ({
+        width: window.visualViewport?.width || window.innerWidth,
+        height: window.visualViewport?.height || window.innerHeight,
+    });
+
+    const isPhoneViewport = () => {
+        const { width, height } = getViewport();
+        return width <= 767
+            || (Math.max(width, height) <= 950
+                && (window.matchMedia('(pointer:coarse)').matches || height <= 500));
+    };
+
+    const isFullscreen = () => document.fullscreenElement === root
+        || root.classList.contains('is-expanded');
+
+    const shouldUseSinglePage = () => {
+        const { width, height } = getViewport();
+        return (isPhoneViewport() && (width <= 767 || height >= width))
+            || (isPhoneViewport() && isFullscreen());
+    };
 
     const setStatus = (message, isError = false) => {
         status.textContent = message;
@@ -63,6 +88,8 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
 
         const canvas = document.createElement('canvas');
         canvas.className = 'flipbook__page-canvas';
+        canvas.width = 0;
+        canvas.height = 0;
         canvas.setAttribute('aria-hidden', 'true');
         page.append(canvas);
 
@@ -82,10 +109,10 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
         const stage = root.querySelector('.flipbook__stage').getBoundingClientRect();
         const portrait = pageFlip?.getOrientation() === 'portrait';
         const availableWidth = rect.width || (portrait ? stage.width - 64 : (stage.width - 128) / 2);
-        const availableHeight = rect.height || stage.height - 36;
+        const availableHeight = rect.height || stage.height - 24;
         return {
-            width: Math.max(120, availableWidth - 16),
-            height: Math.max(180, availableHeight - 16),
+            width: Math.max(120, availableWidth - 8),
+            height: Math.max(180, availableHeight - 8),
         };
     };
 
@@ -108,8 +135,15 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
             const baseViewport = pdfPage.getViewport({ scale: 1 });
             const size = getPageSize(pageNode);
             const fitScale = Math.min(size.width / baseViewport.width, size.height / baseViewport.height, 1.6);
-            const outputScale = Math.min(window.devicePixelRatio || 1, 1.5);
-            const renderViewport = pdfPage.getViewport({ scale: fitScale * outputScale });
+            const { width } = getViewport();
+            const desiredScale = fitScale * zoom;
+            const mobileOutputScale = width <= 767 || isPhoneViewport() ? 1.25 : 1.75;
+            const maxCanvasPixels = isPhoneViewport() ? 5_000_000 : 8_000_000;
+            const maxPixelScale = Math.sqrt(
+                maxCanvasPixels / (baseViewport.width * baseViewport.height * desiredScale ** 2),
+            );
+            const outputScale = Math.min(window.devicePixelRatio || 1, mobileOutputScale, maxPixelScale);
+            const renderViewport = pdfPage.getViewport({ scale: desiredScale * outputScale });
             const canvas = pageNode.querySelector('canvas');
             const context = canvas.getContext('2d', { alpha: false });
             canvas.width = Math.ceil(renderViewport.width);
@@ -183,10 +217,11 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
     };
 
     const updatePageLayout = () => {
+        if (!pageFlip) return;
         const settings = pageFlip.getSettings();
-        settings.minWidth = smallViewport
-            ? (document.fullscreenElement === root ? settings.maxWidth : 180)
-            : 300;
+        settings.minWidth = shouldUseSinglePage()
+            ? settings.maxWidth
+            : isPhoneViewport() || getViewport().width <= 1024 ? 360 : 320;
         pageFlip.update();
         refreshPageRendering();
     };
@@ -240,9 +275,7 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
         }
     };
 
-    const renderThumbnail = async (button) => {
-        if (button.dataset.loading === 'true' || button.dataset.ready === 'true') return;
-        button.dataset.loading = 'true';
+    const renderThumbnailNow = async (button) => {
         const pageNumber = Number(button.dataset.page);
         try {
             const pdfPage = await getPage(pageNumber);
@@ -267,6 +300,24 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
         } finally {
             delete button.dataset.loading;
         }
+    };
+
+    const processThumbnailQueue = () => {
+        while (activeThumbnailRenders < 2 && thumbnailQueue.length) {
+            const button = thumbnailQueue.shift();
+            activeThumbnailRenders += 1;
+            renderThumbnailNow(button).finally(() => {
+                activeThumbnailRenders -= 1;
+                processThumbnailQueue();
+            });
+        }
+    };
+
+    const renderThumbnail = (button) => {
+        if (button.dataset.loading === 'true' || button.dataset.ready === 'true') return;
+        button.dataset.loading = 'true';
+        thumbnailQueue.push(button);
+        processThumbnailQueue();
     };
 
     const buildThumbnails = () => {
@@ -299,12 +350,119 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
         thumbnailList.querySelectorAll('.flipbook__thumb').forEach((button) => thumbnailObserver.observe(button));
     };
 
+    const setPan = (x, y) => {
+        const canvas = pageNodes[pageFlip?.getCurrentPageIndex()]?.querySelector('canvas');
+        const maxX = canvas ? canvas.clientWidth * (zoom - 1) / 2 : 0;
+        const maxY = canvas ? canvas.clientHeight * (zoom - 1) / 2 : 0;
+        panX = Math.max(-maxX, Math.min(maxX, x));
+        panY = Math.max(-maxY, Math.min(maxY, y));
+        root.style.setProperty('--flipbook-pan-x', `${panX}px`);
+        root.style.setProperty('--flipbook-pan-y', `${panY}px`);
+    };
+
     const setZoom = (value) => {
-        zoom = Math.max(1, Math.min(1.75, value));
+        const nextZoom = Math.max(1, Math.min(1.75, value));
+        const changed = nextZoom !== zoom;
+        zoom = nextZoom;
+        if (zoom === 1) setPan(0, 0);
+        root.classList.toggle('is-zoomed', zoom > 1);
         root.style.setProperty('--flipbook-zoom', String(zoom));
         zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
         root.querySelector('[data-action="zoom-out"]').disabled = zoom <= 1;
         root.querySelector('[data-action="zoom-in"]').disabled = zoom >= 1.75;
+        root.querySelector('[data-action="zoom-reset"]').disabled = zoom <= 1;
+        if (!changed) return;
+        window.clearTimeout(zoomRenderTimer);
+        zoomRenderTimer = window.setTimeout(() => {
+            if (pageFlip) refreshPageRendering();
+        }, 140);
+    };
+
+    const pointerDistance = (points) => Math.hypot(
+        points[0].x - points[1].x,
+        points[0].y - points[1].y,
+    );
+
+    const handlePointerDown = (event) => {
+        if (event.pointerType !== 'touch') return;
+        activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+        if (activePointers.size > 1) {
+            event.preventDefault();
+            event.stopPropagation();
+            const points = [...activePointers.values()];
+            touchGesture = {
+                type: 'pinch',
+                distance: pointerDistance(points),
+                zoom,
+                moved: true,
+            };
+        } else if (zoom > 1) {
+            event.preventDefault();
+            event.stopPropagation();
+            touchGesture = {
+                type: 'pan',
+                x: event.clientX,
+                y: event.clientY,
+                panX,
+                panY,
+                moved: false,
+            };
+        } else {
+            touchGesture = {
+                type: 'tap',
+                x: event.clientX,
+                y: event.clientY,
+                time: performance.now(),
+                moved: false,
+            };
+        }
+    };
+
+    const handlePointerMove = (event) => {
+        if (!activePointers.has(event.pointerId)) return;
+        activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (!touchGesture) return;
+
+        if (touchGesture.type === 'pinch') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (activePointers.size > 1) {
+                setZoom(touchGesture.zoom * pointerDistance([...activePointers.values()]) / touchGesture.distance);
+            }
+        } else if (touchGesture.type === 'pan' && zoom > 1) {
+            event.preventDefault();
+            event.stopPropagation();
+            touchGesture.moved = true;
+            setPan(
+                touchGesture.panX + event.clientX - touchGesture.x,
+                touchGesture.panY + event.clientY - touchGesture.y,
+            );
+        } else if (touchGesture.type === 'tap'
+            && Math.hypot(event.clientX - touchGesture.x, event.clientY - touchGesture.y) > 12) {
+            touchGesture.moved = true;
+        }
+    };
+
+    const handlePointerUp = (event) => {
+        if (!activePointers.has(event.pointerId)) return;
+        const gesture = touchGesture;
+        if (gesture?.type === 'pinch' || gesture?.type === 'pan') {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        activePointers.delete(event.pointerId);
+        if (gesture?.type === 'tap' && !gesture.moved && performance.now() - gesture.time < 300) {
+            const now = performance.now();
+            if (lastTap && now - lastTap.time < 320
+                && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 28) {
+                setZoom(zoom > 1 ? 1 : 1.5);
+                lastTap = undefined;
+            } else {
+                lastTap = { x: event.clientX, y: event.clientY, time: now };
+            }
+        }
+        if (!activePointers.size) touchGesture = undefined;
     };
 
     const initialize = async () => {
@@ -340,11 +498,14 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
 
             for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) makePageNode(pageNumber);
 
+            const initialMinWidth = shouldUseSinglePage()
+                ? 600
+                : isPhoneViewport() || getViewport().width <= 1024 ? 360 : 320;
             pageFlip = new StPageFlip(bookElement, {
                 width: pageWidth,
                 height: pageHeight,
                 size: 'stretch',
-                minWidth: smallViewport ? 180 : 300,
+                minWidth: initialMinWidth,
                 maxWidth: 600,
                 minHeight: 300,
                 maxHeight: 820,
@@ -353,7 +514,7 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
                 usePortrait: true,
                 mobileScrollSupport: false,
                 maxShadowOpacity: 0.24,
-                flippingTime: 650,
+                flippingTime: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 180 : 650,
                 swipeDistance: 28,
             });
             pageFlip.on('flip', () => {
@@ -371,12 +532,20 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
             });
             pageFlip.loadFromHTML(bookElement.querySelectorAll('.flipbook__page'));
             let resizeTimer;
-            window.addEventListener('resize', () => {
+            const scheduleLayoutUpdate = () => {
                 window.clearTimeout(resizeTimer);
                 resizeTimer = window.setTimeout(() => {
                     if (pageFlip) updatePageLayout();
                 }, 180);
-            }, { passive: true });
+            };
+            window.addEventListener('resize', scheduleLayoutUpdate, { passive: true });
+            window.addEventListener('orientationchange', scheduleLayoutUpdate, { passive: true });
+            window.visualViewport?.addEventListener('resize', scheduleLayoutUpdate, { passive: true });
+
+            bookElement.addEventListener('pointerdown', handlePointerDown, true);
+            bookElement.addEventListener('pointermove', handlePointerMove, true);
+            bookElement.addEventListener('pointerup', handlePointerUp, true);
+            bookElement.addEventListener('pointercancel', handlePointerUp, true);
 
             root.querySelectorAll('[data-action="previous"]').forEach((button) => {
                 button.addEventListener('click', goPrevious);
@@ -396,33 +565,62 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
             });
             root.querySelector('[data-action="zoom-in"]').addEventListener('click', () => setZoom(zoom + 0.25));
             root.querySelector('[data-action="zoom-out"]').addEventListener('click', () => setZoom(zoom - 0.25));
+            root.querySelector('[data-action="zoom-reset"]').addEventListener('click', () => setZoom(1));
 
             const fullscreenButton = root.querySelector('[data-action="fullscreen"]');
-            if (!root.requestFullscreen) fullscreenButton.disabled = true;
-            fullscreenButton.addEventListener('click', async () => {
-                try {
-                    if (document.fullscreenElement === root) await document.exitFullscreen();
-                    else await root.requestFullscreen();
-                } catch (error) {
-                    console.error('No se pudo cambiar el modo de pantalla completa:', error);
-                    setStatus('El modo de pantalla completa no está disponible en este navegador.', true);
-                }
-            });
-            document.addEventListener('fullscreenchange', () => {
-                const active = document.fullscreenElement === root;
+            const syncFullscreenButton = () => {
+                const active = isFullscreen();
                 fullscreenButton.setAttribute('aria-pressed', String(active));
-                fullscreenButton.textContent = active && compactFullscreen ? 'Salir'
-                    : active ? 'Salir de pantalla completa' : 'Pantalla completa';
+                fullscreenButton.textContent = active ? 'Salir'
+                    : isPhoneViewport() ? 'Full' : 'Pantalla completa';
                 fullscreenButton.setAttribute('aria-label', active
                     ? 'Salir de pantalla completa'
                     : 'Pantalla completa');
+            };
+            syncFullscreenButton();
+            window.addEventListener('resize', syncFullscreenButton, { passive: true });
+            const enterExpandedMode = () => {
+                root.classList.add('is-expanded');
+                document.body.classList.add('flipbook-expanded-open');
+                syncFullscreenButton();
+                updatePageLayout();
+            };
+            const exitExpandedMode = () => {
+                root.classList.remove('is-expanded');
+                document.body.classList.remove('flipbook-expanded-open');
+                syncFullscreenButton();
+                updatePageLayout();
+            };
+            fullscreenButton.addEventListener('click', async () => {
+                try {
+                    if (isFullscreen()) {
+                        if (document.fullscreenElement === root) await document.exitFullscreen();
+                        else exitExpandedMode();
+                    } else if (root.requestFullscreen && document.fullscreenEnabled !== false) {
+                        await root.requestFullscreen();
+                    } else {
+                        enterExpandedMode();
+                    }
+                } catch (error) {
+                    console.error('No se pudo cambiar el modo de pantalla completa:', error);
+                    if (!isFullscreen()) {
+                        enterExpandedMode();
+                        setStatus('El navegador no permitió pantalla completa; se abrió la vista expandida.', true);
+                    } else {
+                        setStatus('No se pudo salir de pantalla completa. Usa el control del navegador para salir.', true);
+                    }
+                }
+            });
+            document.addEventListener('fullscreenchange', () => {
+                syncFullscreenButton();
                 requestAnimationFrame(() => {
                     updatePageLayout();
                 });
             });
             document.addEventListener('keydown', (event) => {
-                if (event.key === 'Escape' && document.fullscreenElement === root) {
-                    document.exitFullscreen();
+                if (event.key === 'Escape' && isFullscreen()) {
+                    if (document.fullscreenElement === root) document.exitFullscreen();
+                    else exitExpandedMode();
                     return;
                 }
                 if (event.altKey || event.ctrlKey || event.metaKey
@@ -451,6 +649,7 @@ import * as pdfjs from '../vendor/pdfjs/pdf.js';
     };
 
     window.addEventListener('pagehide', () => {
+        window.clearTimeout(zoomRenderTimer);
         renderTasks.forEach((task) => task.cancel());
         thumbnailObserver?.disconnect();
         pageFlip?.destroy();

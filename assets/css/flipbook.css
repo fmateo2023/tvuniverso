@@ -97,3 +97,132 @@
 @media (prefers-reduced-motion:reduce){
   .tt-issue--edition .tt-issue__cover,.flipbook__control,.flipbook__page-canvas{transition:none}
 }
+
+.flipbook__arrow{display:none}
+.flipbook__page-canvas{
+  transform:translate(var(--flipbook-pan-x,0px),var(--flipbook-pan-y,0px)) scale(var(--flipbook-zoom));
+  touch-action:none
+}
+.flipbook__viewport{touch-action:pan-y}
+.flipbook.is-zoomed .flipbook__viewport{touch-action:none}
+.flipbook__control[data-action="zoom-reset"]{font-size:20px}
+.flipbook:fullscreen,.flipbook.is-expanded{
+  display:flex;
+  flex-direction:column;
+  position:fixed;
+  z-index:9999;
+  inset:0;
+  width:100%;
+  height:100vh;
+  height:100dvh;
+  max-width:none;
+  margin:0;
+  border:0;
+  border-radius:0
+}
+.flipbook:fullscreen .flipbook__stage,.flipbook.is-expanded .flipbook__stage{flex:1;min-height:0}
+.flipbook:fullscreen .flipbook__viewport,.flipbook.is-expanded .flipbook__viewport{
+  height:100%;
+  max-height:none;
+  overflow:hidden
+}
+.flipbook-expanded-open{overflow:hidden!important}
+@media (max-width:767px),(max-height:600px){
+  .flipbook-reader{box-sizing:border-box;width:100%;margin:12px auto 32px;padding-inline:10px}
+  .flipbook-reader__header{margin-bottom:12px}
+  .flipbook-reader__download{min-height:44px}
+  .flipbook{display:flex;flex-direction:column;border-radius:14px}
+  .flipbook__stage{order:1;min-height:clamp(360px,calc(100dvh - 360px),680px);padding:4px}
+  .flipbook__status{order:2}
+  .flipbook__thumbnails{order:3}
+  .flipbook__toolbar{
+    order:4;
+    flex-direction:column;
+    flex-wrap:nowrap;
+    gap:6px;
+    padding:8px;
+    padding-bottom:max(8px,env(safe-area-inset-bottom))
+  }
+  .flipbook__navigation{width:100%;justify-content:space-between}
+  .flipbook__navigation .flipbook__control{width:44px;min-height:44px}
+  .flipbook__tools{
+    display:grid;
+    grid-template-columns:minmax(50px,1fr) 44px 42px 44px 44px minmax(48px,1fr);
+    width:100%;
+    gap:4px
+  }
+  .flipbook__tools .flipbook__control{
+    min-width:0;
+    min-height:44px;
+    padding-inline:3px;
+    font-size:10px;
+    white-space:nowrap
+  }
+  .flipbook__tools .flipbook__zoom-label{min-width:0}
+  .flipbook__viewport{height:clamp(340px,calc(100dvh - 380px),660px);overflow:hidden}
+  .flipbook__hint{display:none}
+  .flipbook:fullscreen,.flipbook.is-expanded{
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overflow:hidden
+  }
+  .flipbook:fullscreen .flipbook__toolbar,.flipbook.is-expanded .flipbook__toolbar{
+    order:4;
+    flex:0 0 auto;
+    gap:6px;
+    padding:8px;
+    padding-bottom:max(8px,env(safe-area-inset-bottom))
+  }
+  .flipbook:fullscreen .flipbook__stage,.flipbook.is-expanded .flipbook__stage{
+    order:1;
+    flex:1;
+    min-height:0;
+    padding:4px 2px
+  }
+  .flipbook:fullscreen .flipbook__viewport,.flipbook.is-expanded .flipbook__viewport{
+    flex:1;
+    width:100%;
+    height:100%;
+    min-width:0;
+    min-height:0
+  }
+  .flipbook:fullscreen .flipbook__page,.flipbook.is-expanded .flipbook__page{background:transparent;box-shadow:none}
+  .flipbook:fullscreen .flipbook__page-canvas,.flipbook.is-expanded .flipbook__page-canvas{
+    box-shadow:0 8px 28px rgba(10,40,70,.3)
+  }
+}
+@media (max-width:380px){
+  .flipbook__tools{grid-template-columns:minmax(46px,1fr) 40px 38px 40px 40px minmax(46px,1fr);gap:3px}
+  .flipbook__tools .flipbook__control{font-size:9px}
+}
+@media (min-width:768px) and (max-width:1024px){
+  .flipbook__stage{min-height:clamp(520px,72dvh,820px);padding-inline:36px}
+  .flipbook__viewport{height:clamp(480px,70dvh,780px)}
+}
+@media (max-height:600px){
+  .flipbook:fullscreen .flipbook__toolbar,.flipbook.is-expanded .flipbook__toolbar{
+    position:relative;
+    flex-direction:row;
+    padding:26px 8px 6px
+  }
+  .flipbook:fullscreen .flipbook__navigation,.flipbook.is-expanded .flipbook__navigation{
+    position:absolute;
+    top:3px;
+    left:8px;
+    right:8px;
+    width:auto;
+    height:18px;
+    pointer-events:none
+  }
+  .flipbook:fullscreen .flipbook__navigation .flipbook__control,
+  .flipbook.is-expanded .flipbook__navigation .flipbook__control{display:none}
+  .flipbook:fullscreen .flipbook__page-count,.flipbook.is-expanded .flipbook__page-count{
+    min-width:0;
+    font-size:10px
+  }
+  .flipbook:fullscreen .flipbook__stage,.flipbook.is-expanded .flipbook__stage{padding:2px}
+  .flipbook:fullscreen .flipbook__arrow,.flipbook.is-expanded .flipbook__arrow{
+    display:grid;
+    width:36px;
+    height:44px
+  }
+}

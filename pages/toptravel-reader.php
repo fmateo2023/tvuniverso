@@ -52,6 +52,7 @@ $downloadUrl = $pdfAvailable
                     <button class="flipbook__control" type="button" data-action="zoom-out" aria-label="Reducir zoom" disabled>−</button>
                     <span class="flipbook__zoom-label" data-zoom-level>100%</span>
                     <button class="flipbook__control" type="button" data-action="zoom-in" aria-label="Ampliar zoom">+</button>
+                    <button class="flipbook__control" type="button" data-action="zoom-reset" aria-label="Restablecer zoom" disabled>↺</button>
                     <button class="flipbook__control" type="button" data-action="fullscreen" aria-pressed="false">Pantalla completa</button>
                 </div>
             </div>
@@ -71,6 +72,6 @@ $downloadUrl = $pdfAvailable
             <p class="flipbook__hint">Usa las flechas, el teclado o desliza las páginas para navegar.</p>
             <noscript><p class="flipbook-reader__error">Activa JavaScript para utilizar el lector interactivo. También puedes descargar el PDF desde el botón superior.</p></noscript>
         </div>
-        <script type="module" src="assets/js/flipbook.js?v=20261219-21"></script>
+        <script type="module" src="assets/js/flipbook.js?v=20261219-25"></script>
     <?php endif; ?>
 </section>
