@@ -5,7 +5,7 @@
  */
 
 // --- Configuración de base de datos ---
-define('DB_HOST', 'localhost');
+define('DB_HOST', '69.6.201.152');
 define('DB_USER', 'migue414_admin');
 define('DB_PASS', 'Admin#root2026');
 define('DB_NAME', 'migue414_tvuniverso_db');

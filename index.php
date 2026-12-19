@@ -12,7 +12,7 @@ require_once __DIR__ . '/includes/auth.php';
 $page = isset($_GET['page']) ? sanitize($_GET['page']) : 'home';
 
 // Páginas válidas
-$validPages = ['home', 'canal48', 'top', 'toptravel', 'nosotros', 'contacto', 'post', 'video'];
+$validPages = ['home', 'canal48', 'top', 'toptravel', 'toptravel-reader', 'nosotros', 'contacto', 'post', 'video'];
 
 if (!in_array($page, $validPages)) {
     $page = 'home';
@@ -40,6 +40,23 @@ switch ($page) {
         $meta['title']       = 'Top Travel | Revista digital de viajes - TV Digital 48';
         $meta['description'] = 'Descubre los mejores destinos, hoteles exclusivos y experiencias únicas. Top Travel, tu revista digital de viajes.';
         $meta['image']       = 'assets/images/toptravel_negro.jpg';
+        break;
+
+    case 'toptravel-reader':
+        $editionRegistry = require __DIR__ . '/includes/toptravel-editions.php';
+        $requestedEdition = $_GET['edition'] ?? $editionRegistry['active'];
+        $readerEdition = is_string($requestedEdition)
+            ? ($editionRegistry['editions'][$requestedEdition] ?? null)
+            : null;
+        if ($readerEdition && ($readerEdition['status'] ?? '') === 'published') {
+            $meta['title'] = $readerEdition['edition'] . ' de Top Travel | Revista digital - TV Digital 48';
+            $meta['description'] = $readerEdition['description'];
+            $meta['image'] = $readerEdition['cover'];
+        } else {
+            $meta['title'] = 'Revista digital Top Travel - TV Digital 48';
+            $meta['description'] = 'Lee las ediciones digitales de Top Travel en nuestro lector interactivo.';
+            $meta['image'] = 'assets/images/toptravel_negro.jpg';
+        }
         break;
 
     case 'top':
@@ -91,10 +108,18 @@ switch ($page) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($meta['title'] ?? 'TV Digital 48 | Noticias, entretenimiento y contenido digital', ENT_QUOTES, 'UTF-8') ?></title>
     <?php include __DIR__ . '/includes/meta.php'; ?>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@700&family=Roboto+Flex:opsz,wght@8..144,400;8..144,700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="assets/css/styles.css">
+    <link rel="stylesheet" href="assets/css/tokens.css?v=20261219-2">
+    <link rel="stylesheet" href="assets/css/televisa-ui.css?v=20261219-7">
+    <?php if (in_array($page, ['toptravel', 'toptravel-reader'], true)): ?>
+        <link rel="stylesheet" href="assets/css/flipbook.css?v=20261219-8">
+    <?php endif; ?>
     <link rel="icon" type="image/png" href="assets/images/favicon.png">
 </head>
-<body>
+<body class="tu-body">
 
 <?php include __DIR__ . '/includes/navbar.php'; ?>
 
@@ -106,6 +131,6 @@ switch ($page) {
 
 <button class="scroll-top" id="scrollTopBtn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Volver arriba">↑</button>
 
-<script src="assets/js/main.js"></script>
+<script src="assets/js/main.js?v=20261219" defer></script>
 </body>
 </html>

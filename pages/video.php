@@ -2,6 +2,7 @@
 /**
  * TV Universo - Detalle de Video
  */
+require_once __DIR__ . '/../includes/components/card.php';
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $video = $id ? getVideoById($id) : null;
@@ -29,10 +30,10 @@ $moreVideos = array_filter($moreVideos, fn($v) => $v['id'] !== $video['id']);
 <section class="section">
     <div class="container" style="max-width:900px;">
         <!-- Player -->
-        <div style="position:relative;padding-bottom:56.25%;height:0;border-radius:var(--radius-md);overflow:hidden;margin-bottom:var(--space-2xl);background:var(--bg-block);">
+        <div class="tu-video-player">
             <iframe
                 src="<?= sanitize($video['url']) ?>"
-                style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;"
+                title="<?= sanitize($video['title']) ?>"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowfullscreen
                 loading="lazy"
@@ -51,17 +52,17 @@ $moreVideos = array_filter($moreVideos, fn($v) => $v['id'] !== $video['id']);
 <section class="section section--dark">
     <div class="container">
         <h2 class="section__title">Más videos</h2>
-        <div class="cards-grid">
-            <?php foreach (array_slice($moreVideos, 0, 3) as $v): ?>
-            <a href="index.php?page=video&id=<?= $v['id'] ?>" class="card card--video">
-                <div class="card__image">
-                    <img src="<?= sanitize($v['thumbnail'] ?? '') ?>" alt="<?= sanitize($v['title']) ?>" loading="lazy">
-                </div>
-                <div class="card__body">
-                    <h3 class="card__title"><?= sanitize($v['title']) ?></h3>
-                </div>
-            </a>
-            <?php endforeach; ?>
+        <div class="tu-rail" role="region" aria-label="Más videos" tabindex="0">
+            <?php foreach (array_slice($moreVideos, 0, 3) as $v):
+                tu_card([
+                    'title' => $v['title'],
+                    'url' => 'index.php?page=video&id=' . (int)$v['id'],
+                    'img' => $v['thumbnail'] ?? '',
+                    'cat' => $v['category_name'] ?? '',
+                    'video' => 'Ver video',
+                    'views' => (int)$v['views'],
+                ]);
+            endforeach; ?>
         </div>
     </div>
 </section>

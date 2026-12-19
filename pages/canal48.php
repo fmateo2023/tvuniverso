@@ -3,6 +3,7 @@
  * TV Universo - Canal 48
  * Noticias, videos, en vivo y categorías
  */
+require_once __DIR__ . '/../includes/components/card.php';
 
 $catFilter = isset($_GET['cat']) ? (int)$_GET['cat'] : 0;
 $filters = ['type' => 'canal48'];
@@ -16,7 +17,7 @@ $categories = getCategories('noticias');
 <!-- Header -->
 <div class="page-header">
     <div class="container">
-        <img src="assets/images/canal48_logo.png" alt="Canal 48" style="height:55px;width:auto;object-fit:contain;margin-bottom:var(--space-md);">
+        <img src="assets/images/canal48_logo.png" alt="Canal 48" width="220" height="55" loading="lazy" style="height:55px;width:auto;object-fit:contain;margin-bottom:var(--space-md);">
         <span style="color:var(--azul);font-size:0.8rem;letter-spacing:3px;text-transform:uppercase;font-weight:600;">Televisión</span>
         <h1 class="page-header__title" style="margin-top:8px;"><span>Canal 48</span></h1>
         <div style="width:60px;height:3px;background:linear-gradient(90deg,var(--azul),var(--rosa));margin-top:16px;border-radius:2px;"></div>
@@ -64,24 +65,18 @@ $categories = getCategories('noticias');
         </div>
 
         <?php if (!empty($posts)): ?>
-        <div class="cards-grid">
-            <?php foreach ($posts as $post): ?>
-            <a href="index.php?page=post&id=<?= $post['id'] ?>" class="card">
-                <div class="card__image">
-                    <img src="<?= sanitize($post['image_url'] ?? '') ?>" alt="<?= sanitize($post['title']) ?>" loading="lazy">
-                    <span class="badge badge--canal48"><?= sanitize($post['category_name'] ?? 'Canal 48') ?></span>
-                </div>
-                <div class="card__body">
-                    <span class="card__category"><?= sanitize($post['category_name'] ?? '') ?></span>
-                    <h3 class="card__title"><?= sanitize($post['title']) ?></h3>
-                    <p class="card__excerpt"><?= sanitize($post['excerpt'] ?? '') ?></p>
-                    <div class="card__meta">
-                        <span><?= formatDate($post['created_at']) ?></span>
-                        <span>👁 <?= $post['views'] ?></span>
-                    </div>
-                </div>
-            </a>
-            <?php endforeach; ?>
+        <div class="tu-grid tu-grid--cards">
+            <?php foreach ($posts as $post):
+                tu_card([
+                    'title' => $post['title'],
+                    'url' => 'index.php?page=post&id=' . (int)$post['id'],
+                    'img' => $post['image_url'] ?? '',
+                    'cat' => $post['category_name'] ?? 'Canal 48',
+                    'excerpt' => $post['excerpt'] ?? '',
+                    'time' => tu_reading_time($post['content'] ?? ''),
+                    'views' => (int)$post['views'],
+                ]);
+            endforeach; ?>
         </div>
         <?php else: ?>
         <p style="color:var(--text-secondary);text-align:center;padding:var(--space-2xl);">No hay noticias en esta categoría.</p>
@@ -94,18 +89,17 @@ $categories = getCategories('noticias');
 <section class="section">
     <div class="container">
         <h2 class="section__title">🎥 Videos</h2>
-        <div class="cards-grid">
-            <?php foreach ($videos as $video): ?>
-            <a href="index.php?page=video&id=<?= $video['id'] ?>" class="card card--video">
-                <div class="card__image">
-                    <img src="<?= sanitize($video['thumbnail'] ?? '') ?>" alt="<?= sanitize($video['title']) ?>" loading="lazy">
-                </div>
-                <div class="card__body">
-                    <span class="card__category"><?= sanitize($video['category_name'] ?? '') ?></span>
-                    <h3 class="card__title"><?= sanitize($video['title']) ?></h3>
-                </div>
-            </a>
-            <?php endforeach; ?>
+        <div class="tu-rail" role="region" aria-label="Videos de Canal 48" tabindex="0">
+            <?php foreach ($videos as $video):
+                tu_card([
+                    'title' => $video['title'],
+                    'url' => 'index.php?page=video&id=' . (int)$video['id'],
+                    'img' => $video['thumbnail'] ?? '',
+                    'cat' => $video['category_name'] ?? 'Canal 48',
+                    'video' => 'Ver video',
+                    'views' => (int)$video['views'],
+                ]);
+            endforeach; ?>
         </div>
     </div>
 </section>

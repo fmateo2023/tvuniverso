@@ -2,6 +2,7 @@
 /**
  * TV Universo - Detalle de Post
  */
+require_once __DIR__ . '/../includes/components/card.php';
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $post = $id ? getPostById($id) : null;
@@ -34,15 +35,15 @@ $related = array_filter($related, fn($p) => $p['id'] !== $post['id']);
     </div>
 </div>
 
-<section class="section">
+<article class="tu-article section">
     <div class="container" style="max-width:900px;">
         <?php if ($post['image_url']): ?>
-        <div style="border-radius:var(--radius-md);overflow:hidden;margin-bottom:var(--space-2xl);">
-            <img src="<?= sanitize($post['image_url']) ?>" alt="<?= sanitize($post['title']) ?>" style="width:100%;height:auto;">
+        <div class="tu-article__image">
+            <img src="<?= sanitize($post['image_url']) ?>" alt="<?= sanitize($post['title']) ?>" width="1200" height="675" loading="lazy">
         </div>
         <?php endif; ?>
 
-        <div style="font-size:1.05rem;line-height:1.8;color:var(--text-secondary);">
+        <div class="tu-article__content">
             <?= nl2br(sanitize($post['content'])) ?>
         </div>
 
@@ -54,25 +55,24 @@ $related = array_filter($related, fn($p) => $p['id'] !== $post['id']);
             <a href="index.php" class="btn btn--outline btn--small">🏠 Inicio</a>
         </div>
     </div>
-</section>
+</article>
 
 <!-- Relacionados -->
 <?php if (!empty($related)): ?>
 <section class="section section--dark">
     <div class="container">
         <h2 class="section__title">Contenido relacionado</h2>
-        <div class="cards-grid">
-            <?php foreach (array_slice($related, 0, 3) as $rel): ?>
-            <a href="index.php?page=post&id=<?= $rel['id'] ?>" class="card">
-                <div class="card__image">
-                    <img src="<?= sanitize($rel['image_url'] ?? '') ?>" alt="<?= sanitize($rel['title']) ?>" loading="lazy">
-                </div>
-                <div class="card__body">
-                    <h3 class="card__title"><?= sanitize($rel['title']) ?></h3>
-                    <p class="card__excerpt"><?= sanitize($rel['excerpt'] ?? '') ?></p>
-                </div>
-            </a>
-            <?php endforeach; ?>
+        <div class="tu-rail" role="region" aria-label="Contenido relacionado" tabindex="0">
+            <?php foreach (array_slice($related, 0, 3) as $rel):
+                tu_card([
+                    'title' => $rel['title'],
+                    'url' => 'index.php?page=post&id=' . (int)$rel['id'],
+                    'img' => $rel['image_url'] ?? '',
+                    'cat' => $rel['category_name'] ?? '',
+                    'excerpt' => $rel['excerpt'] ?? '',
+                    'time' => tu_reading_time($rel['content'] ?? ''),
+                ]);
+            endforeach; ?>
         </div>
     </div>
 </section>

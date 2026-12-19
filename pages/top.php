@@ -3,6 +3,7 @@
  * TV Universo - Lo Más Top
  * Contenido más visto y videos virales
  */
+require_once __DIR__ . '/../includes/components/card.php';
 
 $topPosts = getPosts(['section' => 'top'], 8);
 $topVideos = getVideos(['section' => 'top'], 6);
@@ -23,23 +24,18 @@ $topVideos = getVideos(['section' => 'top'], 6);
     <div class="container">
         <h2 class="section__title">🔥 Contenido más visto</h2>
         <?php if (!empty($topPosts)): ?>
-        <div class="cards-grid">
+        <div class="tu-grid tu-grid--cards">
             <?php foreach ($topPosts as $i => $post): ?>
-            <a href="index.php?page=post&id=<?= $post['id'] ?>" class="card <?= $i === 0 ? 'card--large' : '' ?>">
-                <div class="card__image">
-                    <img src="<?= sanitize($post['image_url'] ?? '') ?>" alt="<?= sanitize($post['title']) ?>" loading="lazy">
-                    <span class="badge badge--trending">#<?= $i + 1 ?> Top</span>
-                </div>
-                <div class="card__body">
-                    <span class="card__category"><?= sanitize($post['category_name'] ?? '') ?></span>
-                    <h3 class="card__title"><?= sanitize($post['title']) ?></h3>
-                    <p class="card__excerpt"><?= sanitize($post['excerpt'] ?? '') ?></p>
-                    <div class="card__meta">
-                        <span><?= formatDate($post['created_at']) ?></span>
-                        <span>👁 <?= $post['views'] ?> vistas</span>
-                    </div>
-                </div>
-            </a>
+                <?php tu_card([
+                    'title' => $post['title'],
+                    'url' => 'index.php?page=post&id=' . (int)$post['id'],
+                    'img' => $post['image_url'] ?? '',
+                    'cat' => $post['category_name'] ?? '',
+                    'excerpt' => $post['excerpt'] ?? '',
+                    'time' => tu_reading_time($post['content'] ?? ''),
+                    'badge' => '#' . ($i + 1) . ' Top',
+                    'views' => (int)$post['views'],
+                ]); ?>
             <?php endforeach; ?>
         </div>
         <?php else: ?>
@@ -53,22 +49,18 @@ $topVideos = getVideos(['section' => 'top'], 6);
 <section class="section section--dark">
     <div class="container">
         <h2 class="section__title">🎬 Videos virales</h2>
-        <div class="cards-grid">
-            <?php foreach ($topVideos as $video): ?>
-            <a href="index.php?page=video&id=<?= $video['id'] ?>" class="card card--video">
-                <div class="card__image">
-                    <img src="<?= sanitize($video['thumbnail'] ?? '') ?>" alt="<?= sanitize($video['title']) ?>" loading="lazy">
-                    <span class="badge badge--trending">Viral</span>
-                </div>
-                <div class="card__body">
-                    <span class="card__category"><?= sanitize($video['category_name'] ?? '') ?></span>
-                    <h3 class="card__title"><?= sanitize($video['title']) ?></h3>
-                    <div class="card__meta">
-                        <span>👁 <?= $video['views'] ?> vistas</span>
-                    </div>
-                </div>
-            </a>
-            <?php endforeach; ?>
+        <div class="tu-rail" role="region" aria-label="Videos virales" tabindex="0">
+            <?php foreach ($topVideos as $video):
+                tu_card([
+                    'title' => $video['title'],
+                    'url' => 'index.php?page=video&id=' . (int)$video['id'],
+                    'img' => $video['thumbnail'] ?? '',
+                    'cat' => $video['category_name'] ?? '',
+                    'video' => 'Ver video',
+                    'badge' => 'Viral',
+                    'views' => (int)$video['views'],
+                ]);
+            endforeach; ?>
         </div>
     </div>
 </section>
